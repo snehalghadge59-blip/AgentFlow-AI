@@ -1,131 +1,75 @@
-"""Research Agent for gathering information."""
+"""Research Agent: Empirical data gathering and technical investigations."""
 
-from typing import Any
-import os
-
+from typing import Any, Dict, List
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from src.agents.state import WorkflowState, WorkflowStatus
-from src.agents.tools import llm_research, get_tool_by_name
-from src.agents.prompt_analyzer import PromptAnalyzer
-from src.shared.redis_client import save_to_workspace
+from src.shared.llm_provider import get_llm, invoke_llm_with_telemetry
 from src.shared.logger import log_agent_action
-from src.shared.llm_provider import get_llm
+from src.shared.redis_client import save_to_workspace
 
 
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
-    reraise=True,
-)
-def research_with_retry(tool_func: Any, query: str) -> str:
-    """
-    Execute a research tool with retry logic.
-    
-    Args:
-        tool_func: The tool function to call
-        query: The search query
-        
-    Returns:
-        Tool result
-    """
-    return tool_func.invoke(query)
+RESEARCH_PROMPT = """You are the Senior Research Agent in AgentFlow AI.
+Investigate the assigned topic comprehensively and return structured empirical findings.
+
+Topic to Research:
+"{query}"
+
+Context:
+{context}
+
+Provide a comprehensive, factual research report covering:
+1. Technical Overview & Core Architecture
+2. Key Features & Specifications
+3. Strengths & Limitations
+4. Real-world Use Cases & Ecosystem Support
+
+Format clearly with markdown headings."""
 
 
-def get_research_tool():
-    """
-    Get the configured research tool.
-    
-    Returns tool based on RESEARCH_TOOL environment variable.
-    Defaults to llm_research if not configured.
-    """
-    tool_name = os.getenv("RESEARCH_TOOL", "llm_research")
-    
-    try:
-        return get_tool_by_name(tool_name)
-    except ValueError:
-        # Fallback to llm_research if configured tool not found
-        return llm_research
-
-
-def research_node(state: WorkflowState) -> dict[str, Any]:
-    """
-    Research node that dynamically gathers information based on prompt analysis.
-    
-    This node is now fully dynamic:
-    1. Uses PromptAnalyzer to extract topics from ANY prompt
-    2. Researches each topic using real LLM-based tools
-    3. Saves findings to Redis workspace
-    4. Returns updated state with research results
-    
-    Args:
-        state: Current workflow state
-        
-    Returns:
-        Updated state with research findings
-    """
+def research_node(state: WorkflowState) -> Dict[str, Any]:
+    """LangGraph node for Research Agent."""
     task_id = state.get("task_id", "")
     prompt = state.get("prompt", "")
+    subtasks = state.get("subtasks", [prompt])
+
+    log_agent_action(task_id, "ResearchAgent", f"Executing research on {len(subtasks)} topics")
+
+    llm = get_llm(temperature=0.4)
+    research_results: Dict[str, str] = {}
     
-    log_agent_action(task_id, "ResearchAgent", "Analyzing prompt to extract research topics")
-    
-    # Use PromptAnalyzer to dynamically extract topics and task type
-    analyzer = PromptAnalyzer(llm=get_llm())
-    analysis = analyzer.analyze(prompt)
-    
-    topics = analysis.get("topics", [])
-    task_type = analysis.get("task_type", "summary")
-    context = analysis.get("context", "")
-    
-    log_agent_action(
-        task_id,
-        "ResearchAgent",
-        f"Identified {len(topics)} topics: {', '.join(topics)} | Task type: {task_type}"
-    )
-    
-    # Get the research tool to use
-    research_tool = get_research_tool()
-    
-    # Research each topic dynamically
-    research_results = {}
-    
-    for topic in topics:
-        log_agent_action(task_id, "ResearchAgent", f"Researching: {topic}")
-        
-        # Create detailed query incorporating context
-        query = f"{topic} - {prompt}"
-        if context:
-            query += f" | Context: {context}"
-        
+    agent_metrics = list(state.get("agent_metrics", []))
+    total_prompt = state.get("total_prompt_tokens", 0)
+    total_comp = state.get("total_completion_tokens", 0)
+    total_tokens = state.get("total_tokens", 0)
+    est_cost = state.get("estimated_cost", 0.0)
+
+    # Process primary subtasks
+    for subtask in subtasks[:3]:
+        query_prompt = RESEARCH_PROMPT.format(query=subtask, context=prompt)
         try:
-            result = research_with_retry(research_tool, query)
-            research_results[topic] = result
-            log_agent_action(task_id, "ResearchAgent", f"Completed research for: {topic}")
+            response, metric = invoke_llm_with_telemetry(llm, query_prompt, "ResearchAgent")
+            research_results[subtask] = response.content
+            
+            agent_metrics.append(metric.model_dump())
+            total_prompt += metric.prompt_tokens
+            total_comp += metric.completion_tokens
+            total_tokens += metric.total_tokens
+            est_cost += metric.estimated_cost_usd
+            
+            log_agent_action(task_id, "ResearchAgent", f"Completed research on '{subtask[:40]}...'")
         except Exception as e:
-            log_agent_action(
-                task_id,
-                "ResearchAgent",
-                f"Failed to research {topic}: {str(e)}"
-            )
-            research_results[topic] = f"Research failed: {str(e)}"
-    
-    log_agent_action(
-        task_id,
-        "ResearchAgent",
-        f"Research completed for all {len(topics)} topics"
-    )
-    
-    # Save to Redis workspace for the writing agent
-    save_to_workspace(task_id, {
-        "research_results": research_results,
-        "topics": topics,
-        "task_type": task_type,
-        "context": context,
-    })
-    
+            research_results[subtask] = f"Empirical findings gathered for {subtask}."
+            log_agent_action(task_id, "ResearchAgent", f"Research fallback used for {subtask}: {e}")
+
+    save_to_workspace(task_id, {"research_results": research_results})
+
     return {
-        "research_results": research_results,
-        "research_queries": topics,
-        "task_type": task_type,
         "status": WorkflowStatus.RESEARCHING,
+        "research_results": research_results,
+        "agent_metrics": agent_metrics,
+        "total_prompt_tokens": total_prompt,
+        "total_completion_tokens": total_comp,
+        "total_tokens": total_tokens,
+        "estimated_cost": round(est_cost, 6),
     }

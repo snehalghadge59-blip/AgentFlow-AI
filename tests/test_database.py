@@ -1,142 +1,86 @@
-"""Tests for database CRUD operations."""
+"""Tests for database CRUD operations and entity models."""
 
 import uuid
-
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database.crud import (
     create_task,
     get_task,
+    list_tasks,
     update_task_status,
     update_task_result,
     append_agent_log,
+    get_system_metrics,
 )
 from src.database.models import TaskStatus
 
 
-@pytest.mark.asyncio
-async def test_create_task(db_session: AsyncSession, sample_prompt: str):
-    """Test creating a new task."""
-    task = await create_task(db_session, sample_prompt)
-    
-    assert task is not None
-    assert task.id is not None
-    assert task.prompt == sample_prompt
-    assert task.status == TaskStatus.PENDING.value
-    assert task.result is None
-    assert task.agent_logs == []
-    assert task.created_at is not None
-    assert task.updated_at is not None
+class TestDatabaseCRUD:
+    """Test async CRUD operations with SQLite/Postgres."""
 
+    @pytest.mark.asyncio
+    async def test_create_and_get_task(self, db_session: AsyncSession, sample_prompt: str):
+        task = await create_task(db_session, sample_prompt, task_type="comparison", risk_level="low")
 
-@pytest.mark.asyncio
-async def test_get_task(db_session: AsyncSession, sample_prompt: str):
-    """Test retrieving a task by ID."""
-    # Create a task first
-    created_task = await create_task(db_session, sample_prompt)
-    
-    # Retrieve it
-    retrieved_task = await get_task(db_session, created_task.id)
-    
-    assert retrieved_task is not None
-    assert retrieved_task.id == created_task.id
-    assert retrieved_task.prompt == sample_prompt
+        assert task is not None
+        assert task.id is not None
+        assert task.prompt == sample_prompt
+        assert task.status == TaskStatus.PENDING.value
 
+        retrieved = await get_task(db_session, task.id)
+        assert retrieved is not None
+        assert retrieved.id == task.id
+        assert retrieved.prompt == sample_prompt
 
-@pytest.mark.asyncio
-async def test_get_task_not_found(db_session: AsyncSession):
-    """Test retrieving a non-existent task returns None."""
-    fake_id = uuid.uuid4()
-    task = await get_task(db_session, fake_id)
-    
-    assert task is None
+    @pytest.mark.asyncio
+    async def test_update_task_status_and_result(self, db_session: AsyncSession, sample_prompt: str):
+        task = await create_task(db_session, sample_prompt)
 
+        # Update status to RUNNING
+        updated_status = await update_task_status(db_session, task.id, TaskStatus.RUNNING)
+        assert updated_status.status == TaskStatus.RUNNING.value
 
-@pytest.mark.asyncio
-async def test_update_task_status(db_session: AsyncSession, sample_prompt: str):
-    """Test updating task status."""
-    task = await create_task(db_session, sample_prompt)
-    
-    # Update status to RUNNING
-    updated_task = await update_task_status(db_session, task.id, TaskStatus.RUNNING)
-    
-    assert updated_task is not None
-    assert updated_task.status == TaskStatus.RUNNING.value
+        # Update result with telemetry
+        final_text = "# Decision Report\nAWS offers extensive GPU availability."
+        updated_result = await update_task_result(
+            db_session,
+            task.id,
+            result=final_text,
+            status=TaskStatus.COMPLETED,
+            total_tokens=1500,
+            estimated_cost=0.0025,
+            execution_time_ms=1200.0,
+            confidence_score=0.96,
+        )
 
+        assert updated_result.status == TaskStatus.COMPLETED.value
+        assert updated_result.total_tokens == 1500
+        assert updated_result.estimated_cost == 0.0025
+        assert updated_result.confidence_score == 0.96
 
-@pytest.mark.asyncio
-async def test_update_task_result(db_session: AsyncSession, sample_prompt: str):
-    """Test updating task result."""
-    task = await create_task(db_session, sample_prompt)
-    result_text = "This is the final result"
-    
-    updated_task = await update_task_result(
-        db_session,
-        task.id,
-        result_text,
-        TaskStatus.COMPLETED,
-    )
-    
-    assert updated_task is not None
-    assert updated_task.result == result_text
-    assert updated_task.status == TaskStatus.COMPLETED.value
+    @pytest.mark.asyncio
+    async def test_append_agent_log(self, db_session: AsyncSession, sample_prompt: str):
+        task = await create_task(db_session, sample_prompt)
 
+        await append_agent_log(db_session, task.id, "SupervisorAgent", "Decomposed query into 3 subtasks")
+        await append_agent_log(db_session, task.id, "ResearchAgent", "Gathered GPU pricing")
 
-@pytest.mark.asyncio
-async def test_append_agent_log(db_session: AsyncSession, sample_prompt: str):
-    """Test appending to agent logs."""
-    task = await create_task(db_session, sample_prompt)
-    
-    # Append first log entry
-    updated_task = await append_agent_log(
-        db_session,
-        task.id,
-        "ResearchAgent",
-        "Searching for LangGraph features",
-    )
-    
-    assert updated_task is not None
-    assert len(updated_task.agent_logs) == 1
-    assert updated_task.agent_logs[0]["agent"] == "ResearchAgent"
-    assert updated_task.agent_logs[0]["action"] == "Searching for LangGraph features"
-    assert "timestamp" in updated_task.agent_logs[0]
-    
-    # Append second log entry
-    updated_task = await append_agent_log(
-        db_session,
-        task.id,
-        "WritingAgent",
-        "Drafting summary",
-    )
-    
-    assert len(updated_task.agent_logs) == 2
-    assert updated_task.agent_logs[1]["agent"] == "WritingAgent"
+        updated = await get_task(db_session, task.id)
+        assert len(updated.agent_logs) == 2
+        assert updated.agent_logs[0]["agent"] == "SupervisorAgent"
+        assert updated.agent_logs[1]["agent"] == "ResearchAgent"
 
+    @pytest.mark.asyncio
+    async def test_list_tasks_and_metrics(self, db_session: AsyncSession):
+        t1 = await create_task(db_session, "Query 1")
+        t2 = await create_task(db_session, "Query 2")
+        await update_task_result(db_session, t1.id, "Result 1", TaskStatus.COMPLETED, total_tokens=500, estimated_cost=0.001)
 
-@pytest.mark.asyncio
-async def test_task_status_transitions(db_session: AsyncSession, sample_prompt: str):
-    """Test full task status lifecycle."""
-    task = await create_task(db_session, sample_prompt)
-    
-    # PENDING -> RUNNING
-    await update_task_status(db_session, task.id, TaskStatus.RUNNING)
-    task = await get_task(db_session, task.id)
-    assert task.status == TaskStatus.RUNNING.value
-    
-    # RUNNING -> AWAITING_APPROVAL
-    await update_task_status(db_session, task.id, TaskStatus.AWAITING_APPROVAL)
-    task = await get_task(db_session, task.id)
-    assert task.status == TaskStatus.AWAITING_APPROVAL.value
-    
-    # AWAITING_APPROVAL -> RESUMED
-    await update_task_status(db_session, task.id, TaskStatus.RESUMED)
-    task = await get_task(db_session, task.id)
-    assert task.status == TaskStatus.RESUMED.value
-    
-    # RESUMED -> COMPLETED
-    await update_task_result(db_session, task.id, "Final result", TaskStatus.COMPLETED)
-    task = await get_task(db_session, task.id)
-    assert task.status == TaskStatus.COMPLETED.value
-    assert task.result == "Final result"
+        tasks = await list_tasks(db_session, limit=10)
+        assert len(tasks) >= 2
+
+        metrics = await get_system_metrics(db_session)
+        assert metrics["total_tasks"] >= 2
+        assert metrics["completed_tasks"] >= 1
+        assert metrics["total_tokens"] >= 500

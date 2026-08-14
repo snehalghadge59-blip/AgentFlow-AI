@@ -1,0 +1,72 @@
+[
+  {
+    "id": "eval_01",
+    "prompt": "Compare AWS, Azure and Google Cloud for deploying an AI application considering cost, scalability, GPU availability and developer ecosystem.",
+    "expected_task_type": "comparison",
+    "expected_agents": ["research", "analysis", "rag", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_02",
+    "prompt": "Compare Redis vs Memcached for in-memory session caching in microservices.",
+    "expected_task_type": "comparison",
+    "expected_agents": ["research", "analysis", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_03",
+    "prompt": "What are the primary differences between LangGraph and CrewAI for multi-agent systems?",
+    "expected_task_type": "comparison",
+    "expected_agents": ["research", "analysis", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_04",
+    "prompt": "What is the return policy mentioned in the internal company policy document?",
+    "expected_task_type": "rag_qa",
+    "expected_agents": ["rag", "fact_check", "report"],
+    "min_expected_confidence": 0.70
+  },
+  {
+    "id": "eval_05",
+    "prompt": "Explain the concept of Vector Embeddings and Cosine Similarity in simple terms.",
+    "expected_task_type": "summary",
+    "expected_agents": ["research", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_06",
+    "prompt": "Analyze architectural tradeoffs between monolithic and microservice architectures for high-traffic financial systems.",
+    "expected_task_type": "analysis",
+    "expected_agents": ["research", "analysis", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_07",
+    "prompt": "Summarize key security considerations for deploying large language models in enterprise banking.",
+    "expected_task_type": "summary",
+    "expected_agents": ["research", "report"],
+    "min_expected_confidence": 0.80
+  },
+  {
+    "id": "eval_08",
+    "prompt": "Compare PostgreSQL with pgvector versus dedicated vector databases like Pinecone and Milvus.",
+    "expected_task_type": "comparison",
+    "expected_agents": ["research", "analysis", "rag", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_09",
+    "prompt": "What are the core mechanisms used by LangGraph for human-in-the-loop state persistence?",
+    "expected_task_type": "summary",
+    "expected_agents": ["research", "report"],
+    "min_expected_confidence": 0.85
+  },
+  {
+    "id": "eval_010",
+    "prompt": "Evaluate migrating our on-premise Kubernetes cluster to AWS EKS with critical production budget implications.",
+    "expected_task_type": "analysis",
+    "expected_agents": ["research", "analysis", "rag", "fact_check", "reviewer", "report"],
+    "min_expected_confidence": 0.80
+  }
+]

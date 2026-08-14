@@ -1,4 +1,4 @@
-"""Database connection and session management."""
+"""Database connection and session management for PostgreSQL and SQLite."""
 
 import os
 from collections.abc import AsyncGenerator
@@ -14,26 +14,34 @@ from sqlalchemy.ext.asyncio import (
 
 from .models import Base
 
-# Get database URL from environment, convert to async driver
+# Default to SQLite for local development and tests; Docker / Prod sets DATABASE_URL=postgresql://...
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", 
-    "postgresql://user:password@db:5432/agent_db"
+    "sqlite+aiosqlite:///./agentflow.db"
 )
 
-# Convert postgresql:// to postgresql+asyncpg:// for async support
+# Convert URL for asyncpg if PostgreSQL
 if DATABASE_URL.startswith("postgresql://"):
-    ASYNC_DATABASE_URL = DATABASE_URL.replace(
-        "postgresql://", "postgresql+asyncpg://", 1
-    )
+    ASYNC_DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
+    SYNC_DATABASE_URL = DATABASE_URL
+elif DATABASE_URL.startswith("sqlite+aiosqlite://"):
+    ASYNC_DATABASE_URL = DATABASE_URL
+    SYNC_DATABASE_URL = DATABASE_URL.replace("sqlite+aiosqlite://", "sqlite://", 1)
+elif DATABASE_URL.startswith("sqlite://"):
+    ASYNC_DATABASE_URL = DATABASE_URL.replace("sqlite://", "sqlite+aiosqlite://", 1)
+    SYNC_DATABASE_URL = DATABASE_URL
 else:
     ASYNC_DATABASE_URL = DATABASE_URL
+    SYNC_DATABASE_URL = DATABASE_URL
 
 # Create async engine for API
-engine = create_async_engine(
-    ASYNC_DATABASE_URL,
-    echo=False,  # Set to True for SQL debugging
-    pool_pre_ping=True,  # Verify connections before use
-)
+engine_args = {"echo": False}
+if "sqlite" in ASYNC_DATABASE_URL:
+    engine_args["connect_args"] = {"check_same_thread": False}
+else:
+    engine_args["pool_pre_ping"] = True
+
+engine = create_async_engine(ASYNC_DATABASE_URL, **engine_args)
 
 # Async session factory for API
 async_session_maker = async_sessionmaker(
@@ -42,14 +50,15 @@ async_session_maker = async_sessionmaker(
     expire_on_commit=False,
 )
 
-# Create sync engine for Celery workers (to avoid event loop issues)
-sync_engine = create_engine(
-    DATABASE_URL,
-    echo=False,
-    pool_pre_ping=True,
-)
+# Sync engine for Celery workers
+sync_engine_args = {"echo": False}
+if "sqlite" in SYNC_DATABASE_URL:
+    sync_engine_args["connect_args"] = {"check_same_thread": False}
+else:
+    sync_engine_args["pool_pre_ping"] = True
 
-# Sync session factory for Celery workers
+sync_engine = create_engine(SYNC_DATABASE_URL, **sync_engine_args)
+
 sync_session_maker = sessionmaker(
     sync_engine,
     class_=Session,
@@ -58,14 +67,7 @@ sync_session_maker = sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """
-    Dependency that provides a database session.
-    
-    Usage with FastAPI:
-        @app.get("/items")
-        async def get_items(db: AsyncSession = Depends(get_db)):
-            ...
-    """
+    """Dependency providing an async database session."""
     async with async_session_maker() as session:
         try:
             yield session
@@ -77,13 +79,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 @contextmanager
 def get_sync_db():
-    """
-    Context manager for sync database sessions (for Celery workers).
-    
-    Usage:
-        with get_sync_db() as db:
-            task = db.query(Task).filter_by(id=task_id).first()
-    """
+    """Context manager for sync database sessions (for Celery workers)."""
     session = sync_session_maker()
     try:
         yield session
@@ -96,16 +92,11 @@ def get_sync_db():
 
 
 async def init_db() -> None:
-    """
-    Initialize database tables.
-    
-    Creates all tables defined in the models if they don't exist.
-    Call this on application startup.
-    """
+    """Initialize database tables."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
 async def close_db() -> None:
-    """Close database connections. Call on application shutdown."""
+    """Close database connections."""
     await engine.dispose()

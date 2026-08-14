@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentFlow AI — Multi-Agent Research & Decision Intelligence Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Navigation Bar -->
+    <header class="top-nav">
+      <div class="nav-brand">
+        <div class="brand-logo">AF</div>
+        <div class="brand-text">
+          <span class="brand-name">AgentFlow AI</span>
+          <span class="brand-subtitle">Multi-Agent Decision Intelligence</span>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <button class="nav-btn active" data-tab="dashboard-view">Dashboard</button>
+        <button class="nav-btn" data-tab="new-task-view">New Task Studio</button>
+        <button class="nav-btn" data-tab="rag-view">Document Knowledge Base</button>
+        <button class="nav-btn" data-tab="history-view">Task Archive</button>
+      </nav>
+      <div class="nav-status">
+        <span class="status-dot online"></span>
+        <span class="status-text">System Active</span>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- 1. DASHBOARD VIEW -->
+      <section id="dashboard-view" class="view-panel active">
+        <div class="section-header">
+          <h2>Executive Intelligence Dashboard</h2>
+          <p class="section-desc">Real-time multi-agent execution telemetry and system utilization.</p>
+        </div>
+
+        <!-- KPI Metric Cards -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-title">Total Inquiries</div>
+            <div class="metric-value" id="kpi-total-tasks">0</div>
+            <div class="metric-sub">Executed Workflows</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-title">Success Rate</div>
+            <div class="metric-value" id="kpi-success-rate">100%</div>
+            <div class="metric-sub" id="kpi-completed-sub">0 completed / 0 failed</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-title">Measured Token Usage</div>
+            <div class="metric-value" id="kpi-total-tokens">0</div>
+            <div class="metric-sub">Provider Metadatas</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-title">Total Cost (USD)</div>
+            <div class="metric-value" id="kpi-total-cost">$0.0000</div>
+            <div class="metric-sub">Live Pricing Model</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-title">Avg Latency</div>
+            <div class="metric-value" id="kpi-avg-latency">0.0s</div>
+            <div class="metric-sub">End-to-End Orchestration</div>
+          </div>
+        </div>
+
+        <!-- Recent Inquiries Table -->
+        <div class="card recent-tasks-card">
+          <div class="card-header">
+            <h3>Recent Research & Decision Inquiries</h3>
+            <button class="btn btn-sm btn-secondary" onclick="loadRecentTasks()">Refresh</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table" id="tasks-table">
+              <thead>
+                <tr>
+                  <th>Task ID</th>
+                  <th>Query Prompt</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Tokens</th>
+                  <th>Cost (USD)</th>
+                  <th>Created</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="tasks-table-body">
+                <tr><td colspan="8" class="text-center">No tasks executed yet. Launch a new inquiry!</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. NEW TASK STUDIO & LIVE EXECUTION -->
+      <section id="new-task-view" class="view-panel">
+        <div class="grid-2col">
+          <!-- Input Column -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Launch Intelligence Task</h3>
+            </div>
+            <form id="task-form" onsubmit="handleTaskSubmit(event)">
+              <div class="form-group">
+                <label for="task-prompt">Research Query / Decision Problem</label>
+                <textarea id="task-prompt" rows="5" placeholder="e.g. Compare AWS, Azure and Google Cloud for deploying an AI application considering cost, scalability, GPU availability and developer ecosystem." required></textarea>
+              </div>
+
+              <!-- Quick Templates -->
+              <div class="quick-chips">
+                <span class="chip-label">Quick Scenarios:</span>
+                <button type="button" class="chip" onclick="setPrompt('Compare AWS, Azure and Google Cloud for deploying an AI application considering cost, scalability, GPU availability and developer ecosystem.')">Cloud AI Comparison</button>
+                <button type="button" class="chip" onclick="setPrompt('Evaluate Redis vs PostgreSQL vs Vector Databases for high-throughput persistent AI agent memory.')">Agent Memory Architecture</button>
+                <button type="button" class="chip" onclick="setPrompt('Synthesize compliance and risk implications of autonomous multi-agent tool execution in enterprise environments.')">AI Governance & Safety</button>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="task-risk">Governance Risk Level</label>
+                  <select id="task-risk">
+                    <option value="low">Low (Auto-approval enabled)</option>
+                    <option value="high">High (Human-in-the-Loop Gated)</option>
+                  </select>
+                </div>
+              </div>
+
+              <button type="submit" id="btn-submit-task" class="btn btn-primary btn-block">
+                <span>Deploy AgentFlow Workflow</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- Live Dynamic Pipeline Execution DAG -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Live Agent Orchestration DAG</h3>
+              <span id="active-task-badge" class="badge badge-neutral">No Active Task</span>
+            </div>
+
+            <!-- Visual Pipeline Nodes -->
+            <div class="agent-dag-container">
+              <div class="dag-node" id="node-supervisor">
+                <div class="node-icon">🧠</div>
+                <div class="node-content">
+                  <div class="node-title">Supervisor Agent</div>
+                  <div class="node-status">Pending</div>
+                </div>
+              </div>
+              <div class="dag-arrow">↓</div>
+
+              <div class="dag-parallel-group">
+                <div class="dag-node" id="node-research">
+                  <div class="node-icon">🔍</div>
+                  <div class="node-content">
+                    <div class="node-title">Research Specialist</div>
+                    <div class="node-status">Pending</div>
+                  </div>
+                </div>
+                <div class="dag-node" id="node-analysis">
+                  <div class="node-icon">📊</div>
+                  <div class="node-content">
+                    <div class="node-title">Analysis Specialist</div>
+                    <div class="node-status">Pending</div>
+                  </div>
+                </div>
+                <div class="dag-node" id="node-rag">
+                  <div class="node-icon">📚</div>
+                  <div class="node-content">
+                    <div class="node-title">RAG Knowledge</div>
+                    <div class="node-status">Pending</div>
+                  </div>
+                </div>
+              </div>
+              <div class="dag-arrow">↓</div>
+
+              <div class="dag-node" id="node-fact_check">
+                <div class="node-icon">🛡️</div>
+                <div class="node-content">
+                  <div class="node-title">Fact-Check Agent</div>
+                  <div class="node-status">Pending</div>
+                </div>
+              </div>
+              <div class="dag-arrow">↓</div>
+
+              <div class="dag-node" id="node-reviewer">
+                <div class="node-icon">🎯</div>
+                <div class="node-content">
+                  <div class="node-title">Reviewer Quality Gate</div>
+                  <div class="node-status">Pending</div>
+                </div>
+              </div>
+              <div class="dag-arrow">↓</div>
+
+              <div class="dag-node" id="node-approval">
+                <div class="node-icon">👤</div>
+                <div class="node-content">
+                  <div class="node-title">Human-in-the-Loop</div>
+                  <div class="node-status">Pending</div>
+                </div>
+              </div>
+              <div class="dag-arrow">↓</div>
+
+              <div class="dag-node" id="node-report">
+                <div class="node-icon">📝</div>
+                <div class="node-content">
+                  <div class="node-title">Executive Report Agent</div>
+                  <div class="node-status">Pending</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Audit Logs Stream -->
+            <div class="live-logs-container">
+              <div class="logs-header">Execution Trace & Agent Telemetry</div>
+              <div class="logs-body" id="live-logs-body">
+                <div class="log-entry log-dim">Awaiting task submission to initiate live tracing...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Human in the Loop Governance Modal / Section -->
+        <div id="approval-card" class="card approval-card hidden">
+          <div class="approval-banner">
+            <span class="alert-icon">⚠️</span>
+            <div>
+              <h3>Human Governance Review Required</h3>
+              <p>The Supervisor Agent has paused execution for human verification.</p>
+            </div>
+          </div>
+          <div class="approval-details">
+            <div class="detail-row"><strong>Action Requested:</strong> <span id="appr-action">Intelligence synthesis review</span></div>
+            <div class="detail-row"><strong>Requesting Agent:</strong> <span id="appr-agent">SupervisorAgent</span></div>
+            <div class="detail-row"><strong>Risk Level:</strong> <span class="badge badge-warning" id="appr-risk">HIGH</span></div>
+            <div class="detail-row"><strong>Rationale:</strong> <span id="appr-reason">Decision threshold triggered</span></div>
+          </div>
+          <div class="form-group">
+            <label for="approval-feedback">Reviewer Feedback & Instructions (Optional):</label>
+            <input type="text" id="approval-feedback" placeholder="e.g. Approved, proceed with report generation.">
+          </div>
+          <div class="approval-actions">
+            <button class="btn btn-success" onclick="submitHumanApproval(true)">✓ Approve & Resume Workflow</button>
+            <button class="btn btn-danger" onclick="submitHumanApproval(false)">✕ Reject Task</button>
+          </div>
+        </div>
+
+        <!-- Final Report Output Section -->
+        <div id="report-card" class="card report-card hidden">
+          <div class="card-header">
+            <h3>Executive Decision Intelligence Report</h3>
+            <div class="report-meta">
+              <span class="badge badge-success" id="report-confidence">Confidence: 95%</span>
+              <span class="badge badge-neutral" id="report-tokens">Tokens: 0</span>
+              <span class="badge badge-neutral" id="report-cost">Cost: $0.00</span>
+            </div>
+          </div>
+          <div class="report-content markdown-body" id="report-content-body"></div>
+        </div>
+      </section>
+
+      <!-- 3. RAG DOCUMENT KNOWLEDGE BASE -->
+      <section id="rag-view" class="view-panel">
+        <div class="section-header">
+          <h2>RAG Knowledge Base & Document Index</h2>
+          <p class="section-desc">Ingest domain PDF, TXT, DOCX, and Markdown files for grounded semantic retrieval and source citations.</p>
+        </div>
+
+        <div class="grid-2col">
+          <!-- Document Uploader -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Upload & Embed Document</h3>
+            </div>
+            <form id="upload-form" onsubmit="handleDocumentUpload(event)">
+              <div class="drop-zone" id="drop-zone">
+                <div class="drop-icon">📁</div>
+                <div class="drop-text">Drag & drop your PDF, TXT, or DOCX document here</div>
+                <div class="drop-sub">Supported: .pdf, .docx, .txt, .md (Max 20MB)</div>
+                <input type="file" id="doc-file-input" accept=".pdf,.docx,.doc,.txt,.md,.json" required>
+              </div>
+              <button type="submit" id="btn-upload-doc" class="btn btn-primary btn-block">
+                <span>Ingest, Chunk & Index Document</span>
+              </button>
+            </form>
+            <div id="upload-status" class="upload-status hidden"></div>
+          </div>
+
+          <!-- RAG Features Guide -->
+          <div class="card">
+            <div class="card-header">
+              <h3>RAG Pipeline Architecture</h3>
+            </div>
+            <div class="rag-steps-list">
+              <div class="rag-step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Multi-Format Ingestion</strong>
+                  <p>Extracts clean text and metadata from PDF, DOCX, and raw text formats.</p>
+                </div>
+              </div>
+              <div class="rag-step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Recursive Semantic Chunking</strong>
+                  <p>Splits content into coherent 500-char blocks with 50-char overlap.</p>
+                </div>
+              </div>
+              <div class="rag-step-item">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Dense Vector Embeddings</strong>
+                  <p>Generates dense semantic embeddings for cosine similarity indexing.</p>
+                </div>
+              </div>
+              <div class="rag-step-item">
+                <span class="step-num">4</span>
+                <div>
+                  <strong>Citation & Grounding Engine</strong>
+                  <p>Extracts verbatim source snippets and tags confidence to eliminate hallucinations.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. TASK ARCHIVE -->
+      <section id="history-view" class="view-panel">
+        <div class="section-header">
+          <h2>Task Archive & History</h2>
+          <p class="section-desc">Browse historical executions, audited agent decisions, and token consumption.</p>
+        </div>
+        <div class="card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Task ID</th>
+                  <th>Prompt</th>
+                  <th>Status</th>
+                  <th>Tokens</th>
+                  <th>Cost (USD)</th>
+                  <th>Execution Time</th>
+                  <th>Date</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body">
+                <tr><td colspan="8" class="text-center">Loading task archive...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Markdown Parser Script -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

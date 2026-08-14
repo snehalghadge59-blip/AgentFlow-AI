@@ -7,9 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-
-# Log file path
-LOG_DIR = Path("/app/logs")
+# Log file path with local & Docker support
+LOG_DIR = Path(os.environ.get("LOG_DIR", "./logs"))
 LOG_FILE = LOG_DIR / "agent_activity.log"
 
 
@@ -44,18 +43,22 @@ def setup_agent_logger() -> logging.Logger:
     Returns:
         Configured logger instance
     """
-    # Ensure log directory exists
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
     
     logger = logging.getLogger("agent_activity")
     logger.setLevel(logging.INFO)
     
     # Avoid duplicate handlers
     if not logger.handlers:
-        # File handler with JSON formatter
-        file_handler = logging.FileHandler(LOG_FILE, mode="a")
-        file_handler.setFormatter(JSONFormatter())
-        logger.addHandler(file_handler)
+        try:
+            file_handler = logging.FileHandler(LOG_FILE, mode="a", encoding="utf-8")
+            file_handler.setFormatter(JSONFormatter())
+            logger.addHandler(file_handler)
+        except Exception:
+            pass
         
         # Also log to console for debugging
         console_handler = logging.StreamHandler()
@@ -75,15 +78,7 @@ def log_agent_action(
     action_details: str,
     status: str = "running",
 ) -> None:
-    """
-    Log an agent action to the structured log file.
-    
-    Args:
-        task_id: UUID of the task
-        agent_name: Name of the agent (e.g., "ResearchAgent")
-        action_details: Description of what the agent is doing
-        status: Current status (default: "running")
-    """
+    """Log an agent action to the structured log file and Redis pub/sub."""
     agent_logger.info(
         action_details,
         extra={
@@ -101,15 +96,7 @@ def log_tool_error(
     tool_name: str,
     error: str,
 ) -> None:
-    """
-    Log a tool execution error.
-    
-    Args:
-        task_id: UUID of the task
-        agent_name: Name of the agent
-        tool_name: Name of the tool that failed
-        error: Error message
-    """
+    """Log a tool execution error."""
     agent_logger.error(
         f"Tool error in {tool_name}: {error}",
         extra={
@@ -127,15 +114,7 @@ def log_retry(
     tool_name: str,
     attempt: int,
 ) -> None:
-    """
-    Log a retry attempt.
-    
-    Args:
-        task_id: UUID of the task
-        agent_name: Name of the agent
-        tool_name: Name of the tool being retried
-        attempt: Retry attempt number
-    """
+    """Log a retry attempt."""
     agent_logger.info(
         f"Retrying {tool_name} (attempt {attempt})",
         extra={

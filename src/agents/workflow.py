@@ -1,183 +1,233 @@
-"""LangGraph workflow definition for the multi-agent system."""
+"""Multi-agent workflow definition and graph compilation using LangGraph."""
 
-from typing import Any, Literal
+import json
+from typing import Any, Dict, Optional, Literal
 
+from langchain_core.messages import HumanMessage
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.types import interrupt, Command
 
 from src.agents.state import WorkflowState, WorkflowStatus
+from src.agents.supervisor import supervisor_node
 from src.agents.research_agent import research_node
-from src.agents.writing_agent import writing_node
-from src.shared.redis_client import delete_workspace
+from src.agents.analysis_agent import analysis_node
+from src.agents.rag_agent import rag_node
+from src.agents.fact_check_agent import fact_check_node
+from src.agents.reviewer_agent import reviewer_node
+from src.agents.approval import approval_node, failed_node
+from src.agents.report_agent import report_node
+from src.shared.logger import agent_logger as logger
 
 
-# Create a global checkpointer for state persistence
-_checkpointer = MemorySaver()
+# Conditional Routing Functions
+def route_from_supervisor(state: WorkflowState) -> str:
+    """Determine first specialist agent from supervisor's selected agents."""
+    selected = state.get("selected_agents", [])
+    if "research" in selected:
+        return "research"
+    elif "rag" in selected:
+        return "rag"
+    elif "analysis" in selected:
+        return "analysis"
+    elif "report" in selected:
+        return "report"
+    return "research"
 
 
-def approval_node(state: WorkflowState) -> Command[Literal["finalize", "failed"]]:
-    """
-    Approval node that pauses for human review.
-    
-    This node uses LangGraph's interrupt() to pause execution and wait
-    for human approval via the API.
-    
-    Args:
-        state: Current workflow state with draft
-        
-    Returns:
-        Command to route to finalize or failed based on approval
-    """
-    draft = state.get("draft", "")
-    task_id = state.get("task_id", "")
-    
-    # Pause and wait for human approval
-    # The value passed to interrupt() is returned under __interrupt__ to the caller
-    approval_response = interrupt({
-        "question": "Do you approve this draft?",
-        "task_id": task_id,
-        "draft": draft,
-    })
-    
-    # approval_response is the value passed to Command(resume=...) when resuming
-    if isinstance(approval_response, dict):
-        approved = approval_response.get("approved", False)
-        feedback = approval_response.get("feedback", "")
-    else:
-        approved = bool(approval_response)
-        feedback = ""
-    
-    if approved:
-        return Command(goto="finalize", update={"approved": True, "feedback": feedback})
-    else:
-        return Command(goto="failed", update={"approved": False, "feedback": feedback})
+def route_after_research(state: WorkflowState) -> str:
+    selected = state.get("selected_agents", [])
+    if "analysis" in selected:
+        return "analysis"
+    elif "rag" in selected:
+        return "rag"
+    elif "fact_check" in selected:
+        return "fact_check"
+    return "report"
 
 
-def finalize_node(state: WorkflowState) -> dict[str, Any]:
-    """
-    Finalize node that completes the workflow.
-    
-    Args:
-        state: Current workflow state
-        
-    Returns:
-        Final state with result
-    """
-    task_id = state.get("task_id", "")
-    draft = state.get("draft", "")
-    
-    # Clean up Redis workspace
-    delete_workspace(task_id)
-    
-    return {
-        "result": draft,
-        "status": WorkflowStatus.COMPLETED,
-    }
+def route_after_analysis(state: WorkflowState) -> str:
+    selected = state.get("selected_agents", [])
+    if "rag" in selected:
+        return "rag"
+    elif "fact_check" in selected:
+        return "fact_check"
+    elif "reviewer" in selected:
+        return "reviewer"
+    return "report"
 
 
-def failed_node(state: WorkflowState) -> dict[str, Any]:
-    """
-    Failed node for when approval is rejected.
-    
-    Args:
-        state: Current workflow state
-        
-    Returns:
-        Updated state with failed status
-    """
-    task_id = state.get("task_id", "")
-    feedback = state.get("feedback", "Draft was rejected")
-    
-    # Clean up Redis workspace
-    delete_workspace(task_id)
-    
-    return {
-        "error": feedback,
-        "status": WorkflowStatus.FAILED,
-    }
+def route_after_rag(state: WorkflowState) -> str:
+    selected = state.get("selected_agents", [])
+    if "fact_check" in selected:
+        return "fact_check"
+    elif "reviewer" in selected:
+        return "reviewer"
+    elif "analysis" in selected:
+        return "analysis"
+    return "report"
 
 
-def create_workflow() -> StateGraph:
-    """
-    Create the LangGraph workflow for the multi-agent system.
-    
-    Workflow:
-    START -> research -> writing -> approval -> finalize -> END
-                                        |
-                                        +-> failed -> END
-    
-    Returns:
-        Compiled StateGraph ready for execution
-    """
+def route_after_fact_check(state: WorkflowState) -> str:
+    if state.get("approved") is not None:
+        return "report"
+    selected = state.get("selected_agents", [])
+    if "reviewer" in selected:
+        return "reviewer"
+    elif "approval" in selected or state.get("risk_level") in ["high", "critical"]:
+        return "approval"
+    return "report"
+
+
+def route_after_reviewer(state: WorkflowState) -> str:
+    if state.get("approved") is not None:
+        return "report"
+    selected = state.get("selected_agents", [])
+    risk = state.get("risk_level", "low")
+    if "approval" in selected or risk in ["high", "critical"]:
+        return "approval"
+    return "report"
+
+
+def create_workflow() -> Any:
+    """Construct and compile the LangGraph StateGraph with checkpointing."""
     builder = StateGraph(WorkflowState)
-    
-    # Add nodes
+
+    # Register Nodes
+    builder.add_node("supervisor", supervisor_node)
     builder.add_node("research", research_node)
-    builder.add_node("writing", writing_node)
+    builder.add_node("analysis", analysis_node)
+    builder.add_node("rag", rag_node)
+    builder.add_node("fact_check", fact_check_node)
+    builder.add_node("reviewer", reviewer_node)
     builder.add_node("approval", approval_node)
-    builder.add_node("finalize", finalize_node)
+    builder.add_node("report", report_node)
     builder.add_node("failed", failed_node)
-    
-    # Add edges
-    builder.add_edge(START, "research")
-    builder.add_edge("research", "writing")
-    builder.add_edge("writing", "approval")
-    # approval node uses Command(goto=...) for routing, no explicit edges needed
-    builder.add_edge("finalize", END)
+
+    # Entrypoint
+    builder.add_edge(START, "supervisor")
+
+    # Dynamic Conditional Edges
+    builder.add_conditional_edges(
+        "supervisor",
+        route_from_supervisor,
+        {
+            "research": "research",
+            "rag": "rag",
+            "analysis": "analysis",
+            "report": "report",
+        }
+    )
+
+    builder.add_conditional_edges(
+        "research",
+        route_after_research,
+        {
+            "analysis": "analysis",
+            "rag": "rag",
+            "fact_check": "fact_check",
+            "report": "report",
+        }
+    )
+
+    builder.add_conditional_edges(
+        "analysis",
+        route_after_analysis,
+        {
+            "rag": "rag",
+            "fact_check": "fact_check",
+            "reviewer": "reviewer",
+            "report": "report",
+        }
+    )
+
+    builder.add_conditional_edges(
+        "rag",
+        route_after_rag,
+        {
+            "fact_check": "fact_check",
+            "reviewer": "reviewer",
+            "analysis": "analysis",
+            "report": "report",
+        }
+    )
+
+    builder.add_conditional_edges(
+        "fact_check",
+        route_after_fact_check,
+        {
+            "reviewer": "reviewer",
+            "approval": "approval",
+            "report": "report",
+        }
+    )
+
+    builder.add_conditional_edges(
+        "reviewer",
+        route_after_reviewer,
+        {
+            "approval": "approval",
+            "report": "report",
+        }
+    )
+
+    # Report and failed always transition to END
+    builder.add_edge("report", END)
     builder.add_edge("failed", END)
-    
-    # Compile with checkpointer for interrupt/resume support
-    return builder.compile(checkpointer=_checkpointer)
+
+    # In-memory checkpointer for genuine interrupt/resume state
+    checkpointer = MemorySaver()
+    return builder.compile(checkpointer=checkpointer)
+
+
+# Global singleton workflow instance
+_workflow_app = None
+
+
+def get_workflow():
+    global _workflow_app
+    if _workflow_app is None:
+        _workflow_app = create_workflow()
+    return _workflow_app
 
 
 def run_workflow(
     task_id: str,
     prompt: str,
+    task_type: str = "comparison",
+    risk_level: str = "low",
     resume: bool = False,
-    resume_value: Any = None,
-) -> dict[str, Any]:
-    """
-    Run the workflow for a task.
-    
-    Args:
-        task_id: UUID of the task (used as thread_id for persistence)
-        prompt: The user's prompt
-        resume: Whether this is a resume operation
-        resume_value: Value to pass when resuming (e.g., approval response)
-        
-    Returns:
-        Workflow result state
-    """
-    graph = create_workflow()
+    resume_value: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Execute or resume workflow execution."""
+    graph = get_workflow()
     config = {"configurable": {"thread_id": task_id}}
-    
+
     if resume:
-        # Resume from interrupt with the provided value
-        result = graph.invoke(Command(resume=resume_value), config=config)
+        from langgraph.types import Command
+        result = graph.invoke(Command(resume=resume_value or {"approved": True}), config=config)
     else:
-        # Start new workflow
         initial_state: WorkflowState = {
             "task_id": task_id,
             "prompt": prompt,
-            "status": WorkflowStatus.RUNNING,
+            "task_type": task_type,
+            "risk_level": risk_level,
+            "status": WorkflowStatus.PENDING,
+            "messages": [HumanMessage(content=prompt)],
+            "total_tokens": 0,
+            "estimated_cost": 0.0,
+            "execution_time_ms": 0.0,
+            "citations": [],
+            "agent_logs": [],
         }
         result = graph.invoke(initial_state, config=config)
-    
+
     return result
 
 
-def get_interrupt_info(result: dict[str, Any]) -> dict[str, Any] | None:
-    """
-    Extract interrupt information from a workflow result.
-    
-    Args:
-        result: Workflow execution result
-        
-    Returns:
-        Interrupt info dict or None if not interrupted
-    """
-    interrupt_data = result.get("__interrupt__")
-    if interrupt_data and len(interrupt_data) > 0:
-        return interrupt_data[0].value
+def get_interrupt_info(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Extract interrupt payload if workflow paused at an approval gate."""
+    if isinstance(result, dict) and "__interrupt__" in result:
+        interrupts = result["__interrupt__"]
+        if interrupts and len(interrupts) > 0:
+            return interrupts[0].value
     return None
