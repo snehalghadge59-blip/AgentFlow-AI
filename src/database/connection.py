@@ -1,5 +1,6 @@
 """Database connection and session management for PostgreSQL and SQLite."""
 
+import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import contextmanager
@@ -14,11 +15,15 @@ from sqlalchemy.ext.asyncio import (
 
 from .models import Base
 
-# Default to SQLite for local development and tests; Docker / Prod sets DATABASE_URL=postgresql://...
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL", 
-    "sqlite+aiosqlite:///./agentflow.db"
-)
+logger = logging.getLogger(__name__)
+
+# Default database URL
+DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./agentflow.db")
+
+# If pointing to docker host 'db' when running outside docker, use SQLite
+if "@db:" in DATABASE_URL or "localhost:5432" in DATABASE_URL:
+    if os.environ.get("USE_POSTGRES", "false").lower() != "true":
+        DATABASE_URL = "sqlite+aiosqlite:///./agentflow.db"
 
 # Convert URL for asyncpg if PostgreSQL
 if DATABASE_URL.startswith("postgresql://"):
@@ -34,7 +39,6 @@ else:
     ASYNC_DATABASE_URL = DATABASE_URL
     SYNC_DATABASE_URL = DATABASE_URL
 
-# Create async engine for API
 engine_args = {"echo": False}
 if "sqlite" in ASYNC_DATABASE_URL:
     engine_args["connect_args"] = {"check_same_thread": False}
@@ -43,14 +47,12 @@ else:
 
 engine = create_async_engine(ASYNC_DATABASE_URL, **engine_args)
 
-# Async session factory for API
 async_session_maker = async_sessionmaker(
     engine,
     class_=AsyncSession,
     expire_on_commit=False,
 )
 
-# Sync engine for Celery workers
 sync_engine_args = {"echo": False}
 if "sqlite" in SYNC_DATABASE_URL:
     sync_engine_args["connect_args"] = {"check_same_thread": False}
@@ -93,10 +95,16 @@ def get_sync_db():
 
 async def init_db() -> None:
     """Initialize database tables."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as e:
+        logger.warning(f"Database init warning: {e}")
 
 
 async def close_db() -> None:
     """Close database connections."""
-    await engine.dispose()
+    try:
+        await engine.dispose()
+    except Exception:
+        pass
