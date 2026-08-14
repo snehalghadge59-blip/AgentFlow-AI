@@ -34,6 +34,10 @@ def route_from_supervisor(state: WorkflowState) -> str:
     return "research"
 
 
+# Backward compatibility alias
+route_after_supervisor = route_from_supervisor
+
+
 def route_after_research(state: WorkflowState) -> str:
     selected = state.get("selected_agents", [])
     if "analysis" in selected:
