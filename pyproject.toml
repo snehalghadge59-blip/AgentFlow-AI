@@ -1,3 +1,5 @@
+[tool.vercel]
+entrypoint = "src.api.main:app"
 [project]
 name = "agentflow-ai"
 version = "1.0.0"
