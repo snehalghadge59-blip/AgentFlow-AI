@@ -17,13 +17,18 @@ from .models import Base
 
 logger = logging.getLogger(__name__)
 
-# Default database URL
-DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./agentflow.db")
+# Default database URL (use /tmp on Vercel since /var/task is read-only)
+_DEFAULT_SQLITE = (
+    "sqlite+aiosqlite:////tmp/agentflow.db"
+    if os.environ.get("VERCEL")
+    else "sqlite+aiosqlite:///./agentflow.db"
+)
+DATABASE_URL = os.environ.get("DATABASE_URL", _DEFAULT_SQLITE)
 
 # If pointing to docker host 'db' when running outside docker, use SQLite
 if "@db:" in DATABASE_URL or "localhost:5432" in DATABASE_URL:
     if os.environ.get("USE_POSTGRES", "false").lower() != "true":
-        DATABASE_URL = "sqlite+aiosqlite:///./agentflow.db"
+        DATABASE_URL = _DEFAULT_SQLITE
 
 # Convert URL for asyncpg if PostgreSQL
 if DATABASE_URL.startswith("postgresql://"):
